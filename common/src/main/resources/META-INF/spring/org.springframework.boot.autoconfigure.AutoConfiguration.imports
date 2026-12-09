@@ -1,0 +1,2 @@
+com.eventticketing.common.error.CommonErrorAutoConfiguration
+com.eventticketing.common.security.CommonSecurityAutoConfiguration

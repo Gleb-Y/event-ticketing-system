@@ -3,9 +3,70 @@ spring:
     name: gateway
   profiles:
     default: dev
+  cloud:
+    gateway:
+      server:
+        webflux:
+          routes:
+            - id: identity-service
+              uri: ${IDENTITY_SERVICE_URL:http://localhost:8081}
+              predicates:
+                - Path=/api/v1/auth/**,/api/v1/identity/**
+            - id: booking-service
+              uri: ${BOOKING_SERVICE_URL:http://localhost:8082}
+              predicates:
+                - Path=/api/v1/bookings/**
+            - id: event-service
+              uri: ${EVENT_SERVICE_URL:http://localhost:8083}
+              predicates:
+                - Path=/api/v1/events/**
+            - id: payment-service
+              uri: ${PAYMENT_SERVICE_URL:http://localhost:8084}
+              predicates:
+                - Path=/api/v1/payments/**
+            - id: identity-service-openapi
+              uri: ${IDENTITY_SERVICE_URL:http://localhost:8081}
+              predicates:
+                - Path=/identity/v3/api-docs,/identity/v3/api-docs/**
+              filters:
+                - StripPrefix=1
+            - id: booking-service-openapi
+              uri: ${BOOKING_SERVICE_URL:http://localhost:8082}
+              predicates:
+                - Path=/booking/v3/api-docs,/booking/v3/api-docs/**
+              filters:
+                - StripPrefix=1
+            - id: event-service-openapi
+              uri: ${EVENT_SERVICE_URL:http://localhost:8083}
+              predicates:
+                - Path=/event/v3/api-docs,/event/v3/api-docs/**
+              filters:
+                - StripPrefix=1
+            - id: payment-service-openapi
+              uri: ${PAYMENT_SERVICE_URL:http://localhost:8084}
+              predicates:
+                - Path=/payment/v3/api-docs,/payment/v3/api-docs/**
+              filters:
+                - StripPrefix=1
 
 server:
   port: ${SERVER_PORT:8080}
+
+app:
+  security:
+    jwt-secret: ${JWT_SECRET}
+
+springdoc:
+  swagger-ui:
+    urls:
+      - name: Identity Service
+        url: /identity/v3/api-docs
+      - name: Booking Service
+        url: /booking/v3/api-docs
+      - name: Event Service
+        url: /event/v3/api-docs
+      - name: Payment Service
+        url: /payment/v3/api-docs
 
 management:
   endpoint:
