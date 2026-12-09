@@ -1,0 +1,14 @@
+spring:
+  datasource:
+    url: ${BOOKING_TEST_DB_URL:jdbc:postgresql://localhost:5432/booking_test}
+    username: ${BOOKING_TEST_DB_USERNAME:booking_test}
+    password: ${BOOKING_TEST_DB_PASSWORD:}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  kafka:
+    bootstrap-servers: ${KAFKA_TEST_BOOTSTRAP_SERVERS:localhost:9092}

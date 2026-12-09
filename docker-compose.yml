@@ -1,0 +1,2 @@
+# TODO: Add the gateway, four services, PostgreSQL databases, Kafka, and Prometheus.
+# Add healthchecks and healthy-service dependencies before using `docker compose up`.

@@ -1,0 +1,25 @@
+# Maven output
+**/target/
+**/build/
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+
+# IDE files
+.idea/
+*.iml
+*.iws
+*.ipr
+.vscode/
+
+# Operating system files
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Local Maven wrapper cache/binary
+**/.mvn/wrapper/maven-wrapper.jar
