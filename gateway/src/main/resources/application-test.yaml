@@ -1,2 +1,6 @@
 server:
   port: ${SERVER_PORT:8080}
+
+app:
+  security:
+    jwt-secret: test-only-secret-with-at-least-32-bytes
