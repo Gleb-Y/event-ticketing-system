@@ -1,0 +1,867 @@
+{
+  "info": {
+    "_postman_id": "d98e3be1-49ca-4fd0-bda7-c5dbef815f2a",
+    "name": "Event Ticketing System - Current APIs",
+    "description": "Проверка реализованного Event Service через API Gateway.\n\nПеред запуском установите collection variable accessToken: JWT пользователя-организатора с UUID в sub и ролью ORGANISER в claim roles. Запустите коллекцию через Collection Runner сверху вниз. Основной сценарий создаст опубликованное мероприятие, которое останется в Event DB. Отдельные тестовые черновик и прошедшее опубликованное мероприятие создаются и удаляются в группе Event deletion.\n\nНеобязательный тест 403 пропускается, пока не задан userToken. Для него нужен JWT обычного пользователя с ролью USER.\n\nOpenAPI Identity, Booking и Payment в текущем запущенном окружении не содержат API paths. Kafka не предоставляет HTTP endpoint для Postman; обработка сообщений проверяется Maven integration tests.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "Gateway and API documentation",
+      "item": [
+        {
+          "name": "Event OpenAPI is available through Gateway",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gatewayUrl}}/event/v3/api-docs",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('OpenAPI returns 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Event API documents all eleven operations and bearer security', function () {",
+                  "    const spec = pm.response.json();",
+                  "    const operations = Object.values(spec.paths || {}).reduce((count, path) => count + Object.keys(path).filter(method => ['get', 'post', 'put', 'patch', 'delete'].includes(method)).length, 0);",
+                  "    pm.expect(operations).to.eql(11);",
+                  "    const schemes = Object.values((spec.components || {}).securitySchemes || {});",
+                  "    pm.expect(schemes.some(scheme => scheme.type === 'http' && scheme.scheme === 'bearer')).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Protected Event API rejects a missing JWT",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gatewayUrl}}/api/v1/events?page=0&size=10",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Missing JWT returns 401', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Event Service - Organizer flow",
+      "item": [
+        {
+          "name": "Create event with a seat (201 + Location)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const timestamp = Date.now();",
+                  "const startsAt = new Date(timestamp + 30 * 24 * 60 * 60 * 1000);",
+                  "pm.collectionVariables.set('eventTitle', 'Postman-event-' + timestamp);",
+                  "pm.collectionVariables.set('eventVenue', 'Postman-Hall-' + timestamp);",
+                  "pm.collectionVariables.set('eventStartsAt', startsAt.toISOString());",
+                  "pm.collectionVariables.set('eventDate', startsAt.toISOString().slice(0, 10));",
+                  "pm.collectionVariables.set('seatNumber', 'PM-' + timestamp);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Event is created with 201 and Location', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "    const response = pm.response.json();",
+                  "    pm.expect(response.id).to.be.a('string');",
+                  "    pm.expect(pm.response.headers.get('Location')).to.include(response.id);",
+                  "    pm.expect(response.status).to.eql('DRAFT');",
+                  "    pm.expect(response.seats).to.have.lengthOf(1);",
+                  "    pm.expect(response.seats[0].status).to.eql('AVAILABLE');",
+                  "    pm.collectionVariables.set('eventId', response.id);",
+                  "    pm.collectionVariables.set('seatId', response.seats[0].id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"{{eventTitle}}\",\n  \"description\": \"Created by the Postman collection\",\n  \"startsAt\": \"{{eventStartsAt}}\",\n  \"venue\": \"{{eventVenue}}\",\n  \"seats\": [\n    {\n      \"seatNumber\": \"{{seatNumber}}\",\n      \"price\": {\n        \"amount\": 25.00,\n        \"currency\": \"USD\"\n      }\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{gatewayUrl}}/api/v1/events"
+          }
+        },
+        {
+          "name": "Organizer: list own draft events",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gatewayUrl}}/api/v1/events/organizer?status=DRAFT&page=0&size=10"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Draft list contains the created event and only drafts', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const page = pm.response.json();",
+                  "    pm.expect(page.content).to.be.an('array');",
+                  "    pm.expect(page.content.some(event => event.id === pm.collectionVariables.get('eventId'))).to.eql(true);",
+                  "    pm.expect(page.content.every(event => event.status === 'DRAFT')).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Organizer: preview draft with its seats",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gatewayUrl}}/api/v1/events/organizer/{{eventId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Organizer can open the draft before publishing', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const event = pm.response.json();",
+                  "    pm.expect(event.id).to.eql(pm.collectionVariables.get('eventId'));",
+                  "    pm.expect(event.status).to.eql('DRAFT');",
+                  "    pm.expect(event.seats.some(seat => seat.id === pm.collectionVariables.get('seatId'))).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update draft event",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"{{eventTitle}}\",\n  \"description\": \"Updated by the Postman collection\",\n  \"startsAt\": \"{{eventStartsAt}}\",\n  \"venue\": \"{{eventVenue}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{gatewayUrl}}/api/v1/events/{{eventId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Draft event is updated with 204', function () {",
+                  "    pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Organizer: published list does not contain this draft",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gatewayUrl}}/api/v1/events/organizer?status=PUBLISHED&page=0&size=10"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Published list excludes the draft', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const page = pm.response.json();",
+                  "    pm.expect(page.content.every(event => event.status === 'PUBLISHED')).to.eql(true);",
+                  "    pm.expect(page.content.some(event => event.id === pm.collectionVariables.get('eventId'))).to.eql(false);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Publish event (204)",
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": "{{gatewayUrl}}/api/v1/events/{{eventId}}/publish"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Event is published with 204', function () {",
+                  "    pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Publishing an already published event returns 409",
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": "{{gatewayUrl}}/api/v1/events/{{eventId}}/publish"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Duplicate publish returns 409', function () {",
+                  "    pm.response.to.have.status(409);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Organizer: list own published events",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gatewayUrl}}/api/v1/events/organizer?status=PUBLISHED&page=0&size=10"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Published list contains the event and only published events', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const page = pm.response.json();",
+                  "    pm.expect(page.content.some(event => event.id === pm.collectionVariables.get('eventId'))).to.eql(true);",
+                  "    pm.expect(page.content.every(event => event.status === 'PUBLISHED')).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Find events with filters and pagination",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gatewayUrl}}/api/v1/events?title={{eventTitle}}&venue={{eventVenue}}&fromDate={{eventDate}}&toDate={{eventDate}}&page=0&size=10"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Filtered search returns a page containing the created event', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const page = pm.response.json();",
+                  "    pm.expect(page).to.have.property('content').that.is.an('array');",
+                  "    pm.expect(page.size).to.eql(10);",
+                  "    pm.expect(page.content.some(event => event.id === pm.collectionVariables.get('eventId'))).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get published event details",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gatewayUrl}}/api/v1/events/{{eventId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Event details are available after publication', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const event = pm.response.json();",
+                  "    pm.expect(event.id).to.eql(pm.collectionVariables.get('eventId'));",
+                  "    pm.expect(event.status).to.eql('PUBLISHED');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List event seats",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gatewayUrl}}/api/v1/events/{{eventId}}/seats"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Seat list contains the created seat', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const seats = pm.response.json();",
+                  "    pm.expect(seats).to.be.an('array');",
+                  "    pm.expect(seats.some(seat => seat.id === pm.collectionVariables.get('seatId'))).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get seat details",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gatewayUrl}}/api/v1/events/{{eventId}}/seats/{{seatId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Seat details include price and availability', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const seat = pm.response.json();",
+                  "    pm.expect(seat.id).to.eql(pm.collectionVariables.get('seatId'));",
+                  "    pm.expect(seat.status).to.eql('AVAILABLE');",
+                  "    pm.expect(seat.price.amount).to.eql(25);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Invalid event request returns 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"\",\n  \"description\": \"Invalid request for validation check\",\n  \"startsAt\": \"{{eventStartsAt}}\",\n  \"venue\": \"{{eventVenue}}\",\n  \"seats\": [\n    {\n      \"seatNumber\": \"{{seatNumber}}-INVALID\",\n      \"price\": {\n        \"amount\": 25.00,\n        \"currency\": \"USD\"\n      }\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{gatewayUrl}}/api/v1/events"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Blank title is rejected with 400', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unknown event returns 404",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gatewayUrl}}/api/v1/events/00000000-0000-0000-0000-000000000000"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Unknown event returns 404', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Optional: USER role cannot create events (403)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Forbidden Postman event\",\n  \"description\": \"This request must be rejected before persistence\",\n  \"startsAt\": \"{{eventStartsAt}}\",\n  \"venue\": \"{{eventVenue}}\",\n  \"seats\": [\n    {\n      \"seatNumber\": \"FORBIDDEN-1\",\n      \"price\": {\n        \"amount\": 25.00,\n        \"currency\": \"USD\"\n      }\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{gatewayUrl}}/api/v1/events",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{userToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('userToken')) {",
+                  "    console.log('Skipped: set userToken to a JWT with role USER to run this authorization check.');",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('USER role is forbidden from creating events', function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Event deletion (organizer only)",
+      "item": [
+        {
+          "name": "Published event cannot be deleted as a draft (409)",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{gatewayUrl}}/api/v1/events/organizer/drafts/{{eventId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Draft deletion rejects a published event', function () {",
+                  "    pm.response.to.have.status(409);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Future published event cannot be deleted (409)",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{gatewayUrl}}/api/v1/events/organizer/published/{{eventId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Published event is protected until its UTC date has passed', function () {",
+                  "    pm.response.to.have.status(409);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create a temporary draft for deletion",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const timestamp = Date.now();",
+                  "pm.collectionVariables.set('draftToDeleteTitle', 'Postman-delete-draft-' + timestamp);",
+                  "pm.collectionVariables.set('draftToDeleteStartsAt', new Date(timestamp + 30 * 24 * 60 * 60 * 1000).toISOString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Temporary draft is created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "    const event = pm.response.json();",
+                  "    pm.expect(event.status).to.eql('DRAFT');",
+                  "    pm.collectionVariables.set('draftToDeleteId', event.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"{{draftToDeleteTitle}}\",\n  \"startsAt\": \"{{draftToDeleteStartsAt}}\",\n  \"venue\": \"Postman-Delete-Draft\",\n  \"seats\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{gatewayUrl}}/api/v1/events"
+          }
+        },
+        {
+          "name": "Delete draft event (204)",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{gatewayUrl}}/api/v1/events/organizer/drafts/{{draftToDeleteId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Organizer can delete a draft', function () {",
+                  "    pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Deleted draft is no longer available (404)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gatewayUrl}}/api/v1/events/organizer/{{draftToDeleteId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Deleted draft returns 404', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create a past event for deletion",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const timestamp = Date.now();",
+                  "pm.collectionVariables.set('pastEventTitle', 'Postman-past-event-' + timestamp);",
+                  "pm.collectionVariables.set('pastEventStartsAt', new Date(timestamp - 3 * 24 * 60 * 60 * 1000).toISOString());",
+                  "pm.collectionVariables.set('pastSeatNumber', 'PAST-' + timestamp);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Past event is created as a draft', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "    const event = pm.response.json();",
+                  "    pm.expect(event.status).to.eql('DRAFT');",
+                  "    pm.collectionVariables.set('pastEventId', event.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"{{pastEventTitle}}\",\n  \"startsAt\": \"{{pastEventStartsAt}}\",\n  \"venue\": \"Postman-Past-Hall\",\n  \"seats\": [\n    {\n      \"seatNumber\": \"{{pastSeatNumber}}\",\n      \"price\": {\n        \"amount\": 15.00,\n        \"currency\": \"USD\"\n      }\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{gatewayUrl}}/api/v1/events"
+          }
+        },
+        {
+          "name": "Publish past event (204)",
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": "{{gatewayUrl}}/api/v1/events/{{pastEventId}}/publish"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Past event can be published before deletion', function () {",
+                  "    pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Delete published event after its date (204)",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{gatewayUrl}}/api/v1/events/organizer/published/{{pastEventId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Organizer can delete a published event after its UTC date', function () {",
+                  "    pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Deleted past event is no longer available (404)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gatewayUrl}}/api/v1/events/organizer/{{pastEventId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Deleted published event returns 404', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "gatewayUrl",
+      "value": "http://localhost:8080",
+      "type": "string"
+    },
+    {
+      "key": "accessToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "userToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "eventId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "seatId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "eventTitle",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "eventVenue",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "eventStartsAt",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "eventDate",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "seatNumber",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "draftToDeleteId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "draftToDeleteTitle",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "draftToDeleteStartsAt",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "pastEventId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "pastEventTitle",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "pastEventStartsAt",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "pastSeatNumber",
+      "value": "",
+      "type": "string"
+    }
+  ]
+}

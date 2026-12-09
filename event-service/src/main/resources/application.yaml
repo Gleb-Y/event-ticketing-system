@@ -3,6 +3,21 @@ spring:
     name: event-service
   profiles:
     default: dev
+  kafka:
+    consumer:
+      group-id: event-service
+      auto-offset-reset: earliest
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    producer:
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+
+event:
+  kafka:
+    reservation-commands-topic: seat-reservation-commands
+    reservation-results-topic: seat-reservation-results
+    dead-letter-suffix: .DLT
+    max-retries: 2
+    retry-backoff: 1s
 
 server:
   port: ${SERVER_PORT:8083}
