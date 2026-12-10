@@ -1,0 +1,54 @@
+### Identity demo through the gateway. Demo users are listed in README.
+@gateway = http://localhost:8080
+
+### Register -> 201 (a second run -> 409)
+POST {{gateway}}/api/v1/auth/register
+Content-Type: application/json
+
+{ "email": "new.user@demo.kz", "password": "secret-password", "fullName": "New User", "role": "USER" }
+
+### ADMIN cannot be self-registered -> 400
+POST {{gateway}}/api/v1/auth/register
+Content-Type: application/json
+
+{ "email": "hacker@demo.kz", "password": "secret-password", "fullName": "Hacker", "role": "ADMIN" }
+
+### Log in as USER
+# @name user
+POST {{gateway}}/api/v1/auth/login
+Content-Type: application/json
+
+{ "email": "user@demo.kz", "password": "user12345" }
+
+### Log in as ADMIN
+# @name admin
+POST {{gateway}}/api/v1/auth/login
+Content-Type: application/json
+
+{ "email": "admin@demo.kz", "password": "admin12345" }
+
+### My profile
+GET {{gateway}}/api/v1/users/me
+Authorization: Bearer {{user.response.body.accessToken}}
+
+### Update my profile
+PATCH {{gateway}}/api/v1/users/me
+Authorization: Bearer {{user.response.body.accessToken}}
+Content-Type: application/json
+
+{ "fullName": "Demo User Renamed" }
+
+### Search users (ADMIN)
+GET {{gateway}}/api/v1/users?email=demo&role=ORGANISER&page=0&size=10
+Authorization: Bearer {{admin.response.body.accessToken}}
+
+### One user (ADMIN)
+GET {{gateway}}/api/v1/users/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb
+Authorization: Bearer {{admin.response.body.accessToken}}
+
+### USER on an ADMIN endpoint -> 403
+GET {{gateway}}/api/v1/users
+Authorization: Bearer {{user.response.body.accessToken}}
+
+### No token -> 401
+GET {{gateway}}/api/v1/users/me
