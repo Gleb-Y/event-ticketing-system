@@ -7,6 +7,10 @@ spring:
 server:
   port: ${SERVER_PORT:8081}
 
+app:
+  jwt:
+    access-token-ttl: 1h
+
 management:
   endpoint:
     health:
