@@ -12,3 +12,6 @@ spring:
     locations: classpath:db/migration
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:kafka:9092}
+
+booking:
+  event-service-url: ${EVENT_SERVICE_URL:http://event-service:8083}
