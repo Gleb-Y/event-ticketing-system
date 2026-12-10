@@ -13,5 +13,5 @@ Use Kafka events for cross-service state changes and REST for inter-service quer
 
 ## Consequences
 
-The team must still choose and document the specific query, Kafka topics, event types, message keys, retry/dead-letter behavior, and compensation flow.
+The concrete query (booking-service → event-service seats), topics, event types, keys, retry/dead-letter behaviour and compensation are recorded in [ADR-003](ADR-003-saga-and-kafka-contracts.md) and [flow.md](../flow.md).
 

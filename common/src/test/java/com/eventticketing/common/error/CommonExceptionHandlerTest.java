@@ -24,4 +24,12 @@ class CommonExceptionHandlerTest {
         assertEquals(HttpStatus.FORBIDDEN.value(),
                 handler.handleAccessDenied(new AccessDeniedException("Not allowed")).getStatus());
     }
+
+    @Test
+    void mapsDomainExceptions() {
+        CommonExceptionHandler handler = new CommonExceptionHandler();
+
+        assertEquals(404, handler.handleNotFound(new NotFoundException("missing")).getStatus());
+        assertEquals(409, handler.handleBusinessRule(new BusinessRuleException("rule")).getStatus());
+    }
 }
