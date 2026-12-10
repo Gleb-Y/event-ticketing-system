@@ -193,6 +193,7 @@ services:
       BOOKING_SERVICE_URL: http://booking-service:8082
       EVENT_SERVICE_URL: http://event-service:8083
       PAYMENT_SERVICE_URL: http://payment-service:8084
+      CORS_ALLOWED_ORIGIN: ${CORS_ALLOWED_ORIGIN:-http://localhost:3000}
       MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,prometheus
     ports:
       - "8080:8080"
