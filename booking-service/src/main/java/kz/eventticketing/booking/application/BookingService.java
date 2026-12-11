@@ -8,6 +8,7 @@ import com.eventticketing.common.events.SeatBookingConfirmed;
 import com.eventticketing.common.events.SeatReleaseRequested;
 import com.eventticketing.common.events.SeatReservationRequested;
 import com.eventticketing.common.events.Topics;
+import com.eventticketing.common.logging.CorrelationIdContext;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
@@ -234,7 +235,8 @@ public class BookingService {
     /** Hands the messages over; they are sent to Kafka only after this transaction commits. */
     private void send(Booking booking, List<OutgoingMessage> messages) {
         if (!messages.isEmpty()) {
-            eventPublisher.publishEvent(new SagaMessages(booking.getId(), messages));
+            eventPublisher.publishEvent(new SagaMessages(
+                    CorrelationIdContext.currentOr(booking.getId()), messages));
         }
     }
 }

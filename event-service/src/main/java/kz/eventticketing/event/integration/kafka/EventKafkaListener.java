@@ -10,6 +10,7 @@ import com.eventticketing.common.events.SeatReleaseRequested;
 import com.eventticketing.common.events.SeatReservationRejected;
 import com.eventticketing.common.events.SeatReservationRequested;
 import com.eventticketing.common.events.SeatReserved;
+import com.eventticketing.common.logging.CorrelationIdContext;
 import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
@@ -17,12 +18,16 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import kz.eventticketing.event.application.EventApplicationService;
 import kz.eventticketing.event.config.EventKafkaProperties;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
 
 @Component
 public class EventKafkaListener {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(EventKafkaListener.class);
 
     private final ObjectMapper objectMapper;
     private final EventApplicationService eventService;
@@ -44,6 +49,11 @@ public class EventKafkaListener {
     public void consume(String message) {
         EventEnvelope<JsonNode> envelope = readEnvelope(message);
         validateEnvelope(envelope);
+        CorrelationIdContext.run(envelope.correlationId(), () -> process(envelope));
+    }
+
+    private void process(EventEnvelope<JsonNode> envelope) {
+        LOGGER.info("Received {}", envelope.eventType());
         JsonNode payload = envelope.payload();
 
         switch (envelope.eventType()) {

@@ -1,2 +1,3 @@
 com.eventticketing.common.error.CommonErrorAutoConfiguration
+com.eventticketing.common.logging.CorrelationIdAutoConfiguration
 com.eventticketing.common.security.CommonSecurityAutoConfiguration

@@ -3,9 +3,30 @@ spring:
     name: payment-service
   profiles:
     default: dev
+  data:
+    web:
+      pageable:
+        max-page-size: 100
+  kafka:
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+    consumer:
+      group-id: payment-service
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
 
 server:
   port: ${SERVER_PORT:8084}
+
+logging:
+  structured:
+    format:
+      console: logstash
+
+payment:
+  declined-token: ${PAYMENT_DECLINED_TOKEN:tok_declined}
 
 management:
   endpoint:
@@ -21,4 +42,4 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus

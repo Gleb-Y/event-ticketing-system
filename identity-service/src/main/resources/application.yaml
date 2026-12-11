@@ -4,6 +4,11 @@ spring:
   profiles:
     default: dev
 
+logging:
+  structured:
+    format:
+      console: logstash
+
 server:
   port: ${SERVER_PORT:8081}
 
@@ -25,4 +30,4 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus

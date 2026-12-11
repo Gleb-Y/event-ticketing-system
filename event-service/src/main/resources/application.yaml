@@ -11,6 +11,11 @@ spring:
     producer:
       value-serializer: org.apache.kafka.common.serialization.StringSerializer
 
+logging:
+  structured:
+    format:
+      console: logstash
+
 event:
   kafka:
     reservation-commands-topic: seat-reservation-commands
@@ -36,4 +41,4 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus
