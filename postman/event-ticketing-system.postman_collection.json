@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "d98e3be1-49ca-4fd0-bda7-c5dbef815f2a",
     "name": "Event Ticketing System - Current APIs",
-    "description": "Проверка реализованного Event Service через API Gateway.\n\nПеред запуском установите collection variable accessToken: JWT пользователя-организатора с UUID в sub и ролью ORGANISER в claim roles. Запустите коллекцию через Collection Runner сверху вниз. Основной сценарий создаст опубликованное мероприятие, которое останется в Event DB. Отдельные тестовые черновик и прошедшее опубликованное мероприятие создаются и удаляются в группе Event deletion.\n\nНеобязательный тест 403 пропускается, пока не задан userToken. Для него нужен JWT обычного пользователя с ролью USER.\n\nOpenAPI Identity, Booking и Payment в текущем запущенном окружении не содержат API paths. Kafka не предоставляет HTTP endpoint для Postman; обработка сообщений проверяется Maven integration tests.",
+    "description": "Проверка реализованного Event Service через API Gateway.\n\nПеред запуском установите collection variable accessToken: JWT пользователя-организатора с UUID в sub и ролью ORGANISER в claim roles. Запустите коллекцию через Collection Runner сверху вниз. Основной сценарий создаст опубликованное мероприятие, которое останется в Event DB. Отдельные тестовые черновик и прошедшее опубликованное мероприятие создаются и удаляются в группе Event deletion.\n\nНеобязательный тест 403 пропускается, пока не задан userToken. Для него нужен JWT обычного пользователя с ролью USER.\n\nГруппа Booking Service запускается после Organizer flow и бронирует созданное место; для неё нужен userToken (роль USER, UUID в sub). Без payment-service бронь остаётся в PAYMENT_PENDING. Kafka не предоставляет HTTP endpoint для Postman; обработка сообщений проверяется Maven integration tests.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -526,6 +526,434 @@
       ]
     },
     {
+      "name": "Booking Service - Purchase saga",
+      "description": "Run after 'Event Service - Organizer flow' (it creates and publishes the event with seat {{seatId}}).\nNeeds userToken: JWT with role USER and the user's UUID in sub.\nWithout payment-service the booking stops at PAYMENT_PENDING; with it, it becomes CONFIRMED.",
+      "item": [
+        {
+          "name": "Book the seat (201 + Location)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/v1/bookings",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{userToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eventId\": \"{{eventId}}\",\n  \"seatIds\": [\"{{seatId}}\"],\n  \"paymentToken\": \"tok_visa\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('userToken')) {",
+                  "    console.log('Skipped: set userToken to a JWT with role USER (sub = user UUID) to run booking checks.');",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Booking created with status SEATS_PENDING', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "    pm.expect(pm.response.headers.get('Location')).to.include('/api/v1/bookings/');",
+                  "    const booking = pm.response.json();",
+                  "    pm.expect(booking.status).to.eql('SEATS_PENDING');",
+                  "    pm.expect(booking.seats[0].seatId).to.eql(pm.collectionVariables.get('seatId'));",
+                  "    pm.collectionVariables.set('bookingId', booking.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Saga moved on: seat reserved via Kafka",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gatewayUrl}}/api/v1/bookings/{{bookingId}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{userToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('userToken')) {",
+                  "    console.log('Skipped: set userToken to a JWT with role USER (sub = user UUID) to run booking checks.');",
+                  "    pm.execution.skipRequest();",
+                  "}",
+                  "setTimeout(function () {}, 3000); // give the Kafka saga time to move on"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('event-service reserved the seat: booking waits for payment (or is already confirmed)', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.json().status).to.be.oneOf(['PAYMENT_PENDING', 'CONFIRMED']);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Seat is no longer available in event-service",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gatewayUrl}}/api/v1/events/{{eventId}}/seats/{{seatId}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{userToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('userToken')) {",
+                  "    console.log('Skipped: set userToken to a JWT with role USER (sub = user UUID) to run booking checks.');",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Seat is RESERVED or BOOKED', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.json().status).to.be.oneOf(['RESERVED', 'BOOKED']);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Booking seats with their saga status",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gatewayUrl}}/api/v1/bookings/{{bookingId}}/seats",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{userToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('userToken')) {",
+                  "    console.log('Skipped: set userToken to a JWT with role USER (sub = user UUID) to run booking checks.');",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Seat of the booking is RESERVED or CONFIRMED', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.json()[0].status).to.be.oneOf(['RESERVED', 'CONFIRMED']);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Booking the same seat again returns 409",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/v1/bookings",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{userToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eventId\": \"{{eventId}}\",\n  \"seatIds\": [\"{{seatId}}\"],\n  \"paymentToken\": \"tok_visa\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('userToken')) {",
+                  "    console.log('Skipped: set userToken to a JWT with role USER (sub = user UUID) to run booking checks.');",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Taken seat is rejected with 409', function () {",
+                  "    pm.response.to.have.status(409);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Invalid booking request returns 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/v1/bookings",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{userToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eventId\": null,\n  \"seatIds\": [],\n  \"paymentToken\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('userToken')) {",
+                  "    console.log('Skipped: set userToken to a JWT with role USER (sub = user UUID) to run booking checks.');",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Validation errors are listed per field', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "    pm.expect(pm.response.json().errors).to.have.property('seatIds');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "My bookings (paged)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gatewayUrl}}/api/v1/bookings/my?page=0&size=10",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{userToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('userToken')) {",
+                  "    console.log('Skipped: set userToken to a JWT with role USER (sub = user UUID) to run booking checks.');",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('My bookings contain the new booking', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const page = pm.response.json();",
+                  "    pm.expect(page.content.some(b => b.id === pm.collectionVariables.get('bookingId'))).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "USER cannot search all bookings (403)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gatewayUrl}}/api/v1/bookings?status=CONFIRMED&page=0&size=10",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{userToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('userToken')) {",
+                  "    console.log('Skipped: set userToken to a JWT with role USER (sub = user UUID) to run booking checks.');",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Search is ADMIN only', function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Booking API rejects a missing JWT (401)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gatewayUrl}}/api/v1/bookings/my",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('No token, no access', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
       "name": "Event deletion (organizer only)",
       "item": [
         {
@@ -860,6 +1288,11 @@
     },
     {
       "key": "pastSeatNumber",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "bookingId",
       "value": "",
       "type": "string"
     }
