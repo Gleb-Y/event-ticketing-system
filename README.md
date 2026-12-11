@@ -45,13 +45,13 @@ Services are not published on host ports; all calls go through the gateway.
 
 ## Demo users
 
-<!-- TODO(Kuanysh): fill in from identity-service seed migration -->
+Seeded by identity-service, for local runs only. Log in with `POST /api/v1/auth/login`.
 
-| Username | Password | Role |
+| Email | Password | Role |
 |---|---|---|
-| `user@demo.kz` | `TODO` | USER |
-| `organiser@demo.kz` | `TODO` | ORGANISER |
-| `admin@demo.kz` | `TODO` | ADMIN |
+| `user@demo.kz` | `user12345` | USER |
+| `organiser@demo.kz` | `organiser12345` | ORGANISER (owns the seeded "Sample Event") |
+| `admin@demo.kz` | `admin12345` | ADMIN |
 
 ## Demo scenario
 
