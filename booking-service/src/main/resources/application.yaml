@@ -28,6 +28,10 @@ server:
   # requests come through the gateway: build Location headers from X-Forwarded-* headers
   forward-headers-strategy: framework
 
+app:
+  security:
+    jwt-secret: ${JWT_SECRET}
+
 booking:
   event-service-url: ${EVENT_SERVICE_URL:http://localhost:8083}
   connect-timeout: 2s

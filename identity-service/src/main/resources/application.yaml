@@ -13,6 +13,8 @@ server:
   port: ${SERVER_PORT:8081}
 
 app:
+  security:
+    jwt-secret: ${JWT_SECRET}
   jwt:
     access-token-ttl: 1h
 

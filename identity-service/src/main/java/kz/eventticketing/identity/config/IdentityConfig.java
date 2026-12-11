@@ -1,5 +1,6 @@
 package kz.eventticketing.identity.config;
 
+import com.eventticketing.common.security.CommonSecurityProperties;
 import com.eventticketing.common.security.JwtSecretKey;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import io.swagger.v3.oas.annotations.OpenAPIDefinition;
@@ -7,7 +8,6 @@ import io.swagger.v3.oas.annotations.enums.SecuritySchemeType;
 import io.swagger.v3.oas.annotations.info.Info;
 import io.swagger.v3.oas.annotations.security.SecurityScheme;
 import io.swagger.v3.oas.annotations.servers.Server;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -29,7 +29,7 @@ public class IdentityConfig {
     }
 
     @Bean
-    JwtEncoder jwtEncoder(@Value("${JWT_SECRET}") String secret) {
-        return new NimbusJwtEncoder(new ImmutableSecret<>(JwtSecretKey.from(secret)));
+    JwtEncoder jwtEncoder(CommonSecurityProperties properties) {
+        return new NimbusJwtEncoder(new ImmutableSecret<>(JwtSecretKey.from(properties.jwtSecret())));
     }
 }
