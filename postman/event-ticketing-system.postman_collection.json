@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "d98e3be1-49ca-4fd0-bda7-c5dbef815f2a",
     "name": "Event Ticketing System - Current APIs",
-    "description": "Проверка реализованного Event Service через API Gateway.\n\nПеред запуском установите collection variable accessToken: JWT пользователя-организатора с UUID в sub и ролью ORGANISER в claim roles. Запустите коллекцию через Collection Runner сверху вниз. Основной сценарий создаст опубликованное мероприятие, которое останется в Event DB. Отдельные тестовые черновик и прошедшее опубликованное мероприятие создаются и удаляются в группе Event deletion.\n\nНеобязательный тест 403 пропускается, пока не задан userToken. Для него нужен JWT обычного пользователя с ролью USER.\n\nГруппа Booking Service запускается после Organizer flow и бронирует созданное место; для неё нужен userToken (роль USER, UUID в sub). Без payment-service бронь остаётся в PAYMENT_PENDING. Kafka не предоставляет HTTP endpoint для Postman; обработка сообщений проверяется Maven integration tests.",
+    "description": "Проверка Event, Booking и Payment Service через API Gateway.\n\nЗапустите коллекцию через Collection Runner сверху вниз. Первые два запроса авторизуют demo ORGANISER и USER и сохраняют JWT в accessToken и userToken. Основной сценарий создаст опубликованное мероприятие, которое останется в Event DB. Отдельные тестовые черновик и прошедшее опубликованное мероприятие создаются и удаляются в группе Event deletion.\n\nГруппа Booking Service бронирует созданное место; с работающим Payment Service бронь подтверждается. Следующая группа Payment Service проверяет платеж по созданному bookingId и остальные read-only API. В ней также автоматически запрашивается demo ADMIN token для проверки списка declined payments.\n\nKafka не предоставляет HTTP endpoint для Postman; обработка сообщений проверяется Maven integration tests.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -16,6 +16,93 @@
     ]
   },
   "item": [
+    {
+      "name": "Authentication",
+      "item": [
+        {
+          "name": "Login as demo ORGANISER",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/v1/auth/login",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"organiser@demo.kz\",\n  \"password\": \"organiser12345\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Demo ORGANISER login succeeds and saves accessToken', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const result = pm.response.json();",
+                  "    pm.expect(result.accessToken).to.be.a('string').and.not.empty;",
+                  "    pm.collectionVariables.set('accessToken', result.accessToken);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login as demo USER",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/v1/auth/login",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"user@demo.kz\",\n  \"password\": \"user12345\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Demo USER login succeeds and saves userToken', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const result = pm.response.json();",
+                  "    pm.expect(result.accessToken).to.be.a('string').and.not.empty;",
+                  "    pm.collectionVariables.set('userToken', result.accessToken);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
     {
       "name": "Gateway and API documentation",
       "item": [
@@ -954,6 +1041,427 @@
       ]
     },
     {
+      "name": "Payment Service - read-only API",
+      "description": "Run after 'Booking Service - Purchase saga'. The successful booking ID is saved automatically. Set userToken to run the authenticated payment queries.",
+      "item": [
+        {
+          "name": "Search successful payments by status and currency",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gatewayUrl}}/api/v1/payments?page=0&size=20&status=SUCCEEDED&currency=USD",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{userToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('userToken')) {",
+                  "    console.log('Skipped: set userToken to a JWT with role USER to run payment queries.');",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Search returns paginated SUCCEEDED USD payments', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const page = pm.response.json();",
+                  "    pm.expect(page.content).to.be.an('array');",
+                  "    pm.expect(page.page).to.eql(0);",
+                  "    pm.expect(page.size).to.eql(20);",
+                  "    pm.expect(page.totalElements).to.be.above(0);",
+                  "    pm.expect(page.content.every(payment => payment.status === 'SUCCEEDED' && payment.currency === 'USD')).to.eql(true);",
+                  "    if (page.content.length > 0) {",
+                  "        pm.collectionVariables.set('paymentId', page.content[0].id);",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get payment by booking ID",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gatewayUrl}}/api/v1/payments/by-booking/{{bookingId}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{userToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('userToken') || !pm.collectionVariables.get('bookingId')) {",
+                  "    console.log('Skipped: run Booking Service - Purchase saga with userToken first.');",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Payment is available for the booking', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const payment = pm.response.json();",
+                  "    pm.expect(payment.bookingId).to.eql(pm.collectionVariables.get('bookingId'));",
+                  "    pm.expect(payment.status).to.eql('SUCCEEDED');",
+                  "    pm.collectionVariables.set('paymentId', payment.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get payment by ID",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gatewayUrl}}/api/v1/payments/{{paymentId}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{userToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('userToken') || !pm.collectionVariables.get('paymentId')) {",
+                  "    console.log('Skipped: run the payment search or by-booking request first.');",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Payment details match the selected payment', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const payment = pm.response.json();",
+                  "    pm.expect(payment.id).to.eql(pm.collectionVariables.get('paymentId'));",
+                  "    pm.expect(payment.status).to.be.oneOf(['SUCCEEDED', 'DECLINED']);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get payment transaction history",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gatewayUrl}}/api/v1/payments/{{paymentId}}/transactions",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{userToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('userToken') || !pm.collectionVariables.get('paymentId')) {",
+                  "    console.log('Skipped: run the payment search or by-booking request first.');",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Payment transaction history is returned', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const transactions = pm.response.json();",
+                  "    pm.expect(transactions).to.be.an('array').that.is.not.empty;",
+                  "    pm.expect(transactions[0].status).to.be.oneOf(['SUCCEEDED', 'DECLINED']);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get payment status",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gatewayUrl}}/api/v1/payments/{{paymentId}}/status",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{userToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('userToken') || !pm.collectionVariables.get('paymentId')) {",
+                  "    console.log('Skipped: run the payment search or by-booking request first.');",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Payment status endpoint returns the current status', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const paymentStatus = pm.response.json();",
+                  "    pm.expect(paymentStatus.paymentId).to.eql(pm.collectionVariables.get('paymentId'));",
+                  "    pm.expect(paymentStatus.status).to.be.oneOf(['SUCCEEDED', 'DECLINED']);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Search declined payments by status and currency",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gatewayUrl}}/api/v1/payments?page=0&size=20&status=DECLINED&currency=USD",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{userToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('userToken')) {",
+                  "    console.log('Skipped: set userToken to a JWT with role USER to run payment queries.');",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Search returns paginated DECLINED USD payments', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const page = pm.response.json();",
+                  "    pm.expect(page.content).to.be.an('array');",
+                  "    pm.expect(page.totalElements).to.be.above(0);",
+                  "    pm.expect(page.content.every(payment => payment.status === 'DECLINED' && payment.currency === 'USD')).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "USER cannot list declined payments",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gatewayUrl}}/api/v1/payments/failed?page=0&size=20",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{userToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('userToken')) {",
+                  "    console.log('Skipped: set userToken to a JWT with role USER to run this authorization check.');",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Failed payments endpoint is ADMIN only', function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login as demo ADMIN",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{gatewayUrl}}/api/v1/auth/login",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"admin@demo.kz\",\n  \"password\": \"admin12345\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Demo ADMIN login succeeds and saves adminToken', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const result = pm.response.json();",
+                  "    pm.expect(result.accessToken).to.be.a('string').and.not.empty;",
+                  "    pm.collectionVariables.set('adminToken', result.accessToken);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "ADMIN lists declined payments",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gatewayUrl}}/api/v1/payments/failed?page=0&size=20",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('adminToken')) {",
+                  "    console.log('Skipped: run Login as demo ADMIN first.');",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ADMIN receives a page containing only declined payments', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const page = pm.response.json();",
+                  "    pm.expect(page.content).to.be.an('array');",
+                  "    pm.expect(page.totalElements).to.be.above(0);",
+                  "    pm.expect(page.content.every(payment => payment.status === 'DECLINED')).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
       "name": "Event deletion (organizer only)",
       "item": [
         {
@@ -1222,6 +1730,11 @@
       "type": "string"
     },
     {
+      "key": "adminToken",
+      "value": "",
+      "type": "string"
+    },
+    {
       "key": "eventId",
       "value": "",
       "type": "string"
@@ -1293,6 +1806,11 @@
     },
     {
       "key": "bookingId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "paymentId",
       "value": "",
       "type": "string"
     }

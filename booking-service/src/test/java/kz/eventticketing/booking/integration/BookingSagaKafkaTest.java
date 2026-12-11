@@ -10,6 +10,7 @@ import com.eventticketing.common.events.PaymentSucceeded;
 import com.eventticketing.common.events.SeatReservationRejected;
 import com.eventticketing.common.events.SeatReserved;
 import com.eventticketing.common.events.Topics;
+import com.eventticketing.common.logging.CorrelationIdContext;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -17,6 +18,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import kz.eventticketing.booking.application.BookingService;
 import kz.eventticketing.booking.application.CreateBookingCommand;
@@ -107,6 +109,27 @@ class BookingSagaKafkaTest {
     }
 
     @Test
+    void correlationIdIsPreservedAcrossTheBookingSagaMessages() throws Exception {
+        UUID seat = UUID.randomUUID();
+        UUID correlationId = UUID.randomUUID();
+        AtomicReference<Booking> created = new AtomicReference<>();
+        CorrelationIdContext.run(correlationId, () -> created.set(createBooking("tok_visa", seat)));
+        Booking booking = created.get();
+
+        assertThat(awaitCorrelation(
+                Topics.SEAT_RESERVATION_COMMANDS, EventTypes.SEAT_RESERVATION_REQUESTED, correlationId)).isTrue();
+
+        send(Topics.SEAT_RESERVATION_RESULTS, seat.toString(), EventTypes.SEAT_RESERVED, correlationId,
+                new SeatReserved(booking.getId(), EVENT, seat));
+        assertThat(awaitCorrelation(Topics.PAYMENT_COMMANDS, EventTypes.PAYMENT_REQUESTED, correlationId)).isTrue();
+
+        send(Topics.PAYMENT_RESULTS, booking.getId().toString(), EventTypes.PAYMENT_SUCCEEDED, correlationId,
+                new PaymentSucceeded(booking.getId(), UUID.randomUUID(), new BigDecimal("25.00"), "USD"));
+        assertThat(awaitCorrelation(
+                Topics.SEAT_RESERVATION_COMMANDS, EventTypes.SEAT_BOOKING_CONFIRMED, correlationId)).isTrue();
+    }
+
+    @Test
     void failurePath_paymentDeclined_bookingCancelledAndSeatReleased() throws Exception {
         UUID seat = UUID.randomUUID();
         Booking booking = createBooking("tok_declined", seat);
@@ -182,6 +205,18 @@ class BookingSagaKafkaTest {
                 var node = objectMapper.readTree(record.value());
                 return eventType.equals(node.path("eventType").asText())
                         && bookingId.toString().equals(node.path("correlationId").asText());
+            } catch (Exception e) {
+                return false;
+            }
+        });
+    }
+
+    private boolean awaitCorrelation(String topic, String eventType, UUID correlationId) {
+        return poll(topic, record -> {
+            try {
+                var node = objectMapper.readTree(record.value());
+                return eventType.equals(node.path("eventType").asText())
+                        && correlationId.toString().equals(node.path("correlationId").asText());
             } catch (Exception e) {
                 return false;
             }

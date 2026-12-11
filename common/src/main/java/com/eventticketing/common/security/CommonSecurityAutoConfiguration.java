@@ -1,10 +1,10 @@
 package com.eventticketing.common.security;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.autoconfigure.security.servlet.SecurityAutoConfiguration;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.Customizer;
@@ -21,6 +21,7 @@ import org.springframework.security.web.SecurityFilterChain;
 @AutoConfiguration(before = SecurityAutoConfiguration.class)
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 @EnableMethodSecurity
+@EnableConfigurationProperties(CommonSecurityProperties.class)
 public class CommonSecurityAutoConfiguration {
 
     @Bean
@@ -62,8 +63,8 @@ public class CommonSecurityAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean(JwtDecoder.class)
-    JwtDecoder commonJwtDecoder(@Value("${JWT_SECRET}") String secret) {
-        return NimbusJwtDecoder.withSecretKey(JwtSecretKey.from(secret))
+    JwtDecoder commonJwtDecoder(CommonSecurityProperties properties) {
+        return NimbusJwtDecoder.withSecretKey(JwtSecretKey.from(properties.jwtSecret()))
                 .macAlgorithm(MacAlgorithm.HS256)
                 .build();
     }

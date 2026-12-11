@@ -1,8 +1,9 @@
 package kz.eventticketing.gateway;
 
+import com.eventticketing.common.security.CommonSecurityProperties;
 import com.eventticketing.common.security.JwtSecretKey;
 import java.util.List;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.Customizer;
@@ -18,6 +19,7 @@ import org.springframework.web.cors.reactive.UrlBasedCorsConfigurationSource;
 
 @Configuration
 @EnableWebFluxSecurity
+@EnableConfigurationProperties(CommonSecurityProperties.class)
 public class GatewaySecurityConfiguration {
 
     @Bean
@@ -50,9 +52,9 @@ public class GatewaySecurityConfiguration {
 
     /** CORS for the one frontend origin; preflight requests are answered here, without a token. */
     @Bean
-    CorsConfigurationSource corsConfigurationSource(@Value("${app.security.allowed-origin}") String origin) {
+    CorsConfigurationSource corsConfigurationSource(CommonSecurityProperties properties) {
         CorsConfiguration cors = new CorsConfiguration();
-        cors.setAllowedOrigins(List.of(origin));
+        cors.setAllowedOrigins(List.of(properties.allowedOrigin()));
         cors.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE"));
         cors.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Correlation-Id"));
         cors.setExposedHeaders(List.of("Location", "X-Correlation-Id"));
@@ -63,8 +65,8 @@ public class GatewaySecurityConfiguration {
     }
 
     @Bean
-    ReactiveJwtDecoder jwtDecoder(@Value("${app.security.jwt-secret}") String secret) {
-        return NimbusReactiveJwtDecoder.withSecretKey(JwtSecretKey.from(secret))
+    ReactiveJwtDecoder jwtDecoder(CommonSecurityProperties properties) {
+        return NimbusReactiveJwtDecoder.withSecretKey(JwtSecretKey.from(properties.jwtSecret()))
                 .macAlgorithm(MacAlgorithm.HS256)
                 .build();
     }

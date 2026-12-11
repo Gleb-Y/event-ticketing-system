@@ -7,6 +7,7 @@ import com.eventticketing.common.events.PaymentSucceeded;
 import com.eventticketing.common.events.SeatReservationRejected;
 import com.eventticketing.common.events.SeatReserved;
 import com.eventticketing.common.events.Topics;
+import com.eventticketing.common.logging.CorrelationIdContext;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -37,6 +38,11 @@ public class SagaResultsListener {
     @KafkaListener(topics = {Topics.SEAT_RESERVATION_RESULTS, Topics.PAYMENT_RESULTS})
     public void consume(String message) {
         EventEnvelope<JsonNode> envelope = readEnvelope(message);
+        validateEnvelope(envelope);
+        CorrelationIdContext.run(envelope.correlationId(), () -> process(envelope));
+    }
+
+    private void process(EventEnvelope<JsonNode> envelope) {
         LOGGER.info("Received {} (correlation {})", envelope.eventType(), envelope.correlationId());
 
         switch (envelope.eventType()) {
@@ -57,6 +63,17 @@ public class SagaResultsListener {
                 bookingService.onPaymentDeclined(event.bookingId(), event.reason());
             }
             default -> throw new IllegalArgumentException("Unsupported event type: " + envelope.eventType());
+        }
+    }
+
+    private void validateEnvelope(EventEnvelope<JsonNode> envelope) {
+        if (envelope == null
+                || envelope.messageId() == null
+                || envelope.eventType() == null
+                || envelope.occurredAt() == null
+                || envelope.correlationId() == null
+                || envelope.payload() == null) {
+            throw new IllegalArgumentException("Kafka event envelope is missing a required field");
         }
     }
 

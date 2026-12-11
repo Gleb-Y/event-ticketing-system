@@ -18,10 +18,19 @@ spring:
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
 
+logging:
+  structured:
+    format:
+      console: logstash
+
 server:
   port: ${SERVER_PORT:8082}
   # requests come through the gateway: build Location headers from X-Forwarded-* headers
   forward-headers-strategy: framework
+
+app:
+  security:
+    jwt-secret: ${JWT_SECRET}
 
 booking:
   event-service-url: ${EVENT_SERVICE_URL:http://localhost:8083}
@@ -58,4 +67,4 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus

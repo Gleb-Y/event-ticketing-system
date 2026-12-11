@@ -41,7 +41,9 @@ Wait until all containers are `healthy` (`docker compose ps`). Stop with `docker
 | Gateway health | http://localhost:8080/actuator/health |
 | Prometheus | http://localhost:9090 |
 
-Services are not published on host ports; all calls go through the gateway.
+The identity, booking, event, and payment services are not published on host ports.
+Client API requests go through the gateway; Kafka also exposes `localhost:9092` for host-side tools,
+and Prometheus is available at `localhost:9090`.
 
 ## Demo users
 
@@ -55,7 +57,16 @@ Seeded by identity-service, for local runs only. Log in with `POST /api/v1/auth/
 
 ## Demo scenario
 
-All requests are in [http/](http/) and go through the gateway.
+Demo requests are split across these files:
+
+- [http/identity.http](http/identity.http) covers registration, login, profile, and access-control checks.
+- [http/booking.http](http/booking.http) covers successful and declined-payment bookings. Paste the USER access token
+  from the login response into its `@token` variable.
+- [Postman collection](postman/event-ticketing-system.postman_collection.json) covers the organizer event lifecycle,
+  successful booking, and payment queries. Its `gatewayUrl` defaults to `http://localhost:8080`.
+
+All client-facing API requests in these files go through the gateway. The declined-payment booking scenario is in
+`http/booking.http`; it is not included in the Postman collection.
 
 1. `docker compose up --build` from a fresh clone, show all containers healthy.
 2. Register, log in, call a protected endpoint. Without a token: **401**. With a USER token on an ADMIN endpoint

@@ -52,6 +52,11 @@ spring:
 server:
   port: ${SERVER_PORT:8080}
 
+logging:
+  structured:
+    format:
+      console: logstash
+
 app:
   security:
     jwt-secret: ${JWT_SECRET}
@@ -78,4 +83,4 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus
